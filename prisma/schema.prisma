@@ -1,0 +1,254 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Requirement {
+  requirementId        String               @id @default(uuid()) @map("requirement_id")
+  workspaceId          String?              @map("workspace_id")
+  projectId            String?              @map("project_id")
+  teamspaceTag         String?              @map("teamspace_tag")
+  requirementTitle     String               @default("Untitled requirement") @map("requirement_title")
+  requirementSummary   String?              @map("requirement_summary")
+  requirementBody      String?              @map("requirement_body")
+  requirementStatus    RequirementStatus    @default(DRAFT) @map("requirement_status")
+  requirementPriority  RequirementPriority? @default(MEDIUM) @map("requirement_priority")
+  requirementDueDate   DateTime?            @map("requirement_due_date")
+  ownerUserId          String?              @map("owner_user_id")
+  workspace            Workspace?           @relation(fields: [workspaceId], references: [workspaceId], onDelete: Cascade)
+  project              Project?             @relation(fields: [projectId], references: [projectId], onDelete: Cascade)
+  owner                User?                @relation(fields: [ownerUserId], references: [userId])
+  requirementTables    RequirementTable[]
+  roadmapItems         RoadmapItem[]
+  requirementCreatedAt DateTime             @default(now()) @map("requirement_created_at")
+  requirementUpdatedAt DateTime             @updatedAt @map("requirement_updated_at")
+
+  @@index([workspaceId], map: "idx_requirement_workspace_id")
+  @@index([workspaceId, projectId], map: "idx_requirement_workspace_project")
+  @@index([workspaceId, requirementStatus], map: "idx_requirement_workspace_status")
+}
+
+enum RequirementStatus {
+  DRAFT
+  IN_REVIEW
+  APPROVED
+  ARCHIVED
+}
+
+enum RequirementPriority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+model User {
+  userId               String                @id @default(uuid()) @map("user_id")
+  userFirstName        String                @map("user_first_name")
+  userLastName         String                @map("user_last_name")
+  userUsername         String                @unique @map("user_username")
+  userEmail            String                @unique @map("user_email")
+  userPasswordHash     String                @map("user_password_hash")
+  userAvatarUrl        String?               @map("user_avatar_url")
+  userPrimaryRole      UserRole              @default(PRODUCT_MANAGER) @map("user_primary_role")
+  userCreatedAt        DateTime              @default(now()) @map("user_created_at")
+  userUpdatedAt        DateTime              @updatedAt @map("user_updated_at")
+  requirements         Requirement[]
+  workspaceMemberships WorkspaceMembership[]
+  ownedWorkspaces      Workspace[]           @relation("WorkspaceOwner")
+  leadingProjects      Project[]             @relation("ProjectLead")
+  ownedRoadmaps        Roadmap[]             @relation("RoadmapOwner")
+  ownedTeams           Team[]                @relation("TeamOwner")
+  teamMemberships      TeamMembership[]
+}
+
+enum UserRole {
+  PRODUCT_MANAGER
+  DESIGNER
+  ENGINEER
+  STAKEHOLDER
+}
+
+model Workspace {
+  workspaceId          String                @id @default(uuid()) @map("workspace_id")
+  workspaceName        String                @map("workspace_name")
+  workspaceDescription String?               @map("workspace_description")
+  ownerUserId          String?               @map("owner_user_id")
+  owner                User?                 @relation("WorkspaceOwner", fields: [ownerUserId], references: [userId], onDelete: SetNull)
+  workspaceCreatedAt   DateTime              @default(now()) @map("workspace_created_at")
+  workspaceUpdatedAt   DateTime              @updatedAt @map("workspace_updated_at")
+  memberships          WorkspaceMembership[]
+  projects             Project[]
+  requirements         Requirement[]
+  roadmaps             Roadmap[]
+  teams                Team[]
+}
+
+model WorkspaceMembership {
+  membershipId String        @id @default(uuid()) @map("membership_id")
+  workspaceId  String        @map("workspace_id")
+  userId       String        @map("user_id")
+  role         WorkspaceRole @default(WORKSPACE_VIEWER) @map("role")
+  createdAt    DateTime      @default(now()) @map("created_at")
+  updatedAt    DateTime      @updatedAt @map("updated_at")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [workspaceId], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [userId], onDelete: Cascade)
+
+  @@unique([workspaceId, userId], map: "workspace_membership_workspace_user_unique")
+  @@index([userId], map: "idx_workspace_membership_user_id")
+  @@map("workspace_memberships")
+}
+
+enum WorkspaceRole {
+  WORKSPACE_OWNER
+  WORKSPACE_EDITOR
+  WORKSPACE_VIEWER
+}
+
+model Project {
+  projectId          String    @id @default(uuid()) @map("project_id")
+  workspaceId        String    @map("workspace_id")
+  teamspaceTag       String?   @map("teamspace_tag")
+  projectName        String    @map("project_name")
+  projectDescription String?   @map("project_description")
+  projectStatus      String    @default("PLANNED") @map("project_status")
+  projectPriority    String    @default("MEDIUM") @map("project_priority")
+  leadUserId         String?   @map("lead_user_id")
+  projectDueDate     DateTime? @map("project_due_date")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  workspace     Workspace      @relation(fields: [workspaceId], references: [workspaceId], onDelete: Cascade)
+  lead          User?          @relation("ProjectLead", fields: [leadUserId], references: [userId], onDelete: SetNull)
+  requirements  Requirement[]
+  roadmapItems  RoadmapItem[]
+
+  @@index([workspaceId], map: "idx_project_workspace_id")
+  @@index([workspaceId, teamspaceTag], map: "idx_project_workspace_teamspace")
+  @@map("projects")
+}
+
+model Roadmap {
+  roadmapId          String    @id @default(uuid()) @map("roadmap_id")
+  workspaceId        String    @map("workspace_id")
+  roadmapName        String    @default("Untitled roadmap") @map("roadmap_name")
+  roadmapDescription String?   @map("roadmap_description")
+  roadmapBody        String?   @map("roadmap_body")
+  ownerUserId        String?   @map("owner_user_id")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  workspace     Workspace      @relation(fields: [workspaceId], references: [workspaceId], onDelete: Cascade)
+  owner         User?          @relation("RoadmapOwner", fields: [ownerUserId], references: [userId], onDelete: SetNull)
+  roadmapItems  RoadmapItem[]
+
+  @@index([workspaceId], map: "idx_roadmap_workspace_id")
+  @@map("roadmaps")
+}
+
+model RoadmapItem {
+  id            String   @id @default(uuid())
+  roadmapId     String   @map("roadmap_id")
+  projectId     String?  @map("project_id")
+  requirementId String?  @map("requirement_id")
+  phase         String   @default("backlog") @map("phase")
+  itemOrder     Int      @default(0) @map("item_order")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  roadmap     Roadmap      @relation(fields: [roadmapId], references: [roadmapId], onDelete: Cascade)
+  project     Project?     @relation(fields: [projectId], references: [projectId], onDelete: Cascade)
+  requirement Requirement? @relation(fields: [requirementId], references: [requirementId], onDelete: Cascade)
+
+  @@index([roadmapId], map: "idx_roadmap_item_roadmap")
+  @@index([projectId], map: "idx_roadmap_item_project")
+  @@index([requirementId], map: "idx_roadmap_item_requirement")
+  @@map("roadmap_items")
+}
+
+model RequirementTable {
+  tableId       String   @id @default(cuid()) @map("table_id")
+  requirementId String   @map("requirement_id")
+  tableTitle    String?  @map("table_title")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  requirement Requirement           @relation(fields: [requirementId], references: [requirementId], onDelete: Cascade)
+  rows        RequirementTableRow[]
+
+  @@index([requirementId], map: "idx_requirement_table_requirement_id")
+}
+
+model RequirementTableRow {
+  rowId       String            @id @default(cuid()) @map("row_id")
+  tableId     String            @map("table_id")
+  parentRowId String?           @map("parent_row_id")
+  rowOrder    Int               @default(0) @map("row_order")
+  title       String            @default("") @map("title")
+  summary     String            @default("") @map("summary")
+  owner       String            @default("") @map("owner")
+  status      RequirementStatus @default(DRAFT) @map("status")
+  createdAt   DateTime          @default(now()) @map("created_at")
+  updatedAt   DateTime          @updatedAt @map("updated_at")
+
+  table    RequirementTable      @relation(fields: [tableId], references: [tableId], onDelete: Cascade)
+  parent   RequirementTableRow?  @relation("RequirementTableRowHierarchy", fields: [parentRowId], references: [rowId])
+  children RequirementTableRow[] @relation("RequirementTableRowHierarchy")
+
+  @@index([tableId], map: "idx_requirement_table_row_table_id")
+  @@index([tableId, rowOrder], map: "idx_requirement_table_row_order")
+  @@index([tableId, parentRowId], map: "idx_requirement_table_row_parent")
+}
+
+model Team {
+  teamId          String           @id @default(uuid()) @map("team_id")
+  workspaceId     String           @map("workspace_id")
+  teamName        String           @map("team_name")
+  teamDescription String?          @map("team_description")
+  teamKey         String           @unique @map("team_key")
+  ownerUserId     String?          @map("owner_user_id")
+  isPrivate       Boolean          @default(false) @map("is_private")
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
+
+  workspace    Workspace        @relation(fields: [workspaceId], references: [workspaceId], onDelete: Cascade)
+  owner        User?            @relation("TeamOwner", fields: [ownerUserId], references: [userId], onDelete: SetNull)
+  memberships  TeamMembership[]
+
+  @@index([workspaceId], map: "idx_team_workspace_id")
+  @@index([teamKey], map: "idx_team_key")
+  @@map("teams")
+}
+
+model TeamMembership {
+  membershipId String   @id @default(uuid()) @map("membership_id")
+  teamId       String   @map("team_id")
+  userId       String   @map("user_id")
+  role         TeamRole @default(MEMBER) @map("role")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  team Team @relation(fields: [teamId], references: [teamId], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [userId], onDelete: Cascade)
+
+  @@unique([teamId, userId], map: "team_membership_team_user_unique")
+  @@index([userId], map: "idx_team_membership_user_id")
+  @@map("team_memberships")
+}
+
+enum TeamRole {
+  OWNER
+  ADMIN
+  MEMBER
+  VIEWER
+}
